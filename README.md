@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" alt="TubeAssistant" width="148"/>
+  <img src="https://raw.githubusercontent.com/metiutek/tube-assistant/master/assets/logo.png?v=1.2.0" alt="TubeAssistant" width="148"/>
 </p>
 
 <h1 align="center">TubeAssistant — AI Agent for YouTube</h1>
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/metiutek/tube-assistant/raw/master/presentazione_tube_assistant.mp4"><img src="presentazione.gif" alt="TubeAssistant demo: install, setup, Telegram control, automatic pipeline, published video" width="820"/></a>
+  <a href="https://github.com/metiutek/tube-assistant/raw/master/presentazione_tube_assistant.mp4"><img src="https://raw.githubusercontent.com/metiutek/tube-assistant/master/presentazione.gif?v=1.2.0" alt="TubeAssistant demo: install, setup, Telegram control, automatic pipeline, published video" width="820"/></a>
 </p>
 
 <p align="center">
