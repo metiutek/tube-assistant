@@ -6,6 +6,7 @@ load_dotenv()
 
 from moduli.cervello import genera_topic, genera_contenuto
 from moduli.audio import genera_audio
+from moduli.audio_nativo import anticipa_clip, scegli_native
 from moduli.asset import scarica_pool_clips
 from moduli.montaggio import monta_video
 from moduli.thumbnail import genera_thumbnail
@@ -136,12 +137,16 @@ def run(dry_run: bool = False):
     content = genera_contenuto(topic, strategy=strategy, topic_esplicito=dalla_coda)
     print(f"  Title: {content['title']}")
 
-    print("\n=== [B] Generating audio ===")
-    genera_audio(content["script"], AUDIO_PATH)
-    print(f"  Saved: {AUDIO_PATH}")
-
-    print("\n=== [C] Fetching video clips ===")
-    clip_paths = scarica_pool_clips(content.get("video_keywords", []), AUDIO_PATH)
+    keywords = content.get("video_keywords", [])
+    anticipa = anticipa_clip()
+    clip_paths = scarica_pool_clips(keywords, None) if anticipa else {}
+    native = scegli_native(clip_paths) if anticipa else {}
+    if native:
+        clip_paths = native
+    else:
+        genera_audio(content["script"], AUDIO_PATH)
+        if not anticipa:
+            clip_paths = scarica_pool_clips(keywords, AUDIO_PATH)
 
     if not clip_paths:
         print("ERROR: No clips downloaded. Aborting.")
@@ -158,7 +163,7 @@ def run(dry_run: bool = False):
     pulisci_cache(protetti=protetti)
     assicura_spazio(work_dir="output", protetti=protetti)
     print(f"  Disk free: {spazio_libero_gb('output'):.1f} GB")
-    monta_video(AUDIO_PATH, list(clip_paths.keys()), clip_paths, VIDEO_PATH,
+    monta_video(None if native else AUDIO_PATH, list(clip_paths.keys()), clip_paths, VIDEO_PATH,
                 mood=content.get("mood"), captions_text=content.get("script"))
     print(f"  Saved: {VIDEO_PATH}")
 
@@ -166,7 +171,7 @@ def run(dry_run: bool = False):
     genera_thumbnail(
         content["title"], THUMB_PATH,
         mood=content.get("mood"),
-        thumbnail_description=content.get("thumbnail_description"),
+        video_path=VIDEO_PATH, thumbnail_description=content.get("thumbnail_description"),
         thumbnail_phrase=content.get("thumbnail_phrase"),
         thumbnail_font_size=content.get("thumbnail_font_size"),
     )

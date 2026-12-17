@@ -862,9 +862,10 @@ def main() -> None:
     # ── steps ────────────────────────────────────────────────────────────────
     step_agent_language()
     step_ai_service()
-    step_image_provider()
     step_pexels()
     step_sorgente_clip()
+    from moduli.impostazioni_video import configura_media
+    configura_media(console)
     token = step_telegram_token()
     data  = step_telegram_onboarding(token)
     save_results(data)

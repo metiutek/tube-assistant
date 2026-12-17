@@ -29,6 +29,12 @@ def _image_provider() -> str:
     return os.environ.get("IMAGE_PROVIDER", "pollinations").lower()
 
 
+def _modello(provider, default):
+    if _image_provider() == provider:
+        return os.getenv("IMAGE_MODEL") or default
+    return default
+
+
 def _build_ai_prompt(title: str, mood: str = None, style: str = None,
                      thumbnail_description: str = None) -> str:
     if thumbnail_description and len(thumbnail_description.strip()) > 40:
@@ -46,13 +52,45 @@ def _build_ai_prompt(title: str, mood: str = None, style: str = None,
     )
 
 
+def _fetch_custom(prompt):
+    import base64
+    local = _image_provider() == "local"
+    base = os.getenv("IMAGE_BASE_URL", "").strip().rstrip("/")
+    key = os.getenv("IMAGE_API_KEY", "").strip()
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    if local:
+        base = base or "http://127.0.0.1:7860"
+        endpoint = "/sdapi/v1/txt2img"
+        payload = {"prompt": prompt, "width": 1024, "height": 576}
+        if os.getenv("IMAGE_MODEL"):
+            payload.update(override_settings={"sd_model_checkpoint": os.environ["IMAGE_MODEL"]},
+                           override_settings_restore_afterwards=True)
+    else:
+        if not base or not os.getenv("IMAGE_MODEL"):
+            raise ValueError("Configura IMAGE_BASE_URL e IMAGE_MODEL")
+        endpoint = "/images/generations"
+        payload = {"prompt": prompt, "model": os.environ["IMAGE_MODEL"]}
+    r = requests.post(base + endpoint, json=payload, headers=headers, timeout=300)
+    r.raise_for_status()
+    if local:
+        encoded = r.json()["images"][0]
+    else:
+        item = r.json()["data"][0]
+        encoded = item.get("b64_json")
+        if not encoded:
+            img = requests.get(item["url"], timeout=60)
+            img.raise_for_status()
+            return Image.open(BytesIO(img.content)).convert("RGB")
+    return Image.open(BytesIO(base64.b64decode(encoded.split(",")[-1]))).convert("RGB")
+
+
 def _fetch_image_hf(prompt: str) -> Image.Image:
     from huggingface_hub import InferenceClient
     key = os.environ.get("HF_API_KEY", "")
     client = InferenceClient(token=key)
     img = client.text_to_image(
         prompt,
-        model=HF_MODEL,
+        model=_modello("huggingface", HF_MODEL),
         width=THUMB_W,
         height=THUMB_H,
     )
@@ -68,7 +106,7 @@ def _fetch_image_openrouter(prompt: str) -> Image.Image:
         "Content-Type": "application/json",
     }
     payload = {
-        "model": OPENROUTER_IMAGE_MODEL,
+        "model": _modello("openrouter", OPENROUTER_IMAGE_MODEL),
         "modalities": ["image", "text"],
         "messages": [{"role": "user", "content": prompt}],
     }
@@ -115,7 +153,7 @@ def _fetch_image_pollinations(prompt: str, mood: str = None, style: str = None) 
               "No text, no watermarks, no logos.")
     url = (
         f"https://image.pollinations.ai/prompt/{urllib.parse.quote(prompt)}"
-        f"?width={THUMB_W}&height={THUMB_H}&nologo=true&enhance=true&model=flux"
+        f"?width={THUMB_W}&height={THUMB_H}&nologo=true&enhance=true&model={urllib.parse.quote(_modello('pollinations', 'flux'), safe='')}"
     )
     # Anonymous tier ora ha coda max=1 (402). Token gratuito da enter.pollinations.ai
     # passato via POLLINATIONS_TOKEN sblocca l'accesso.
@@ -149,7 +187,7 @@ def _porta_a_misura(img: Image.Image) -> Image.Image:
     return img
 
 
-def _fetch_image_da_clip() -> Image.Image:
+def _fetch_image_da_clip(video_path=None) -> Image.Image:
     """Estrae un frame da una clip Pexels in cache: sfondo vero invece del
     gradiente quando tutti i provider AI falliscono."""
     import glob
@@ -159,6 +197,8 @@ def _fetch_image_da_clip() -> Image.Image:
     cache_dir = os.environ.get("CACHE_DIR", "cache/pexels")
     clips = sorted(glob.glob(os.path.join(cache_dir, "*.mp4")),
                    key=os.path.getmtime, reverse=True)
+    if video_path and os.path.isfile(video_path):
+        clips = [video_path]
     if not clips:
         raise RuntimeError("nessuna clip in cache per estrarre un frame")
     last_err = None
@@ -167,7 +207,7 @@ def _fetch_image_da_clip() -> Image.Image:
             frame_path = tmp.name
         try:
             r = subprocess.run(
-                [ffmpeg_path(), "-y", "-ss", "1", "-i", clip,
+                [ffmpeg_path(), "-y", "-ss", "0.2", "-i", clip,
                  "-frames:v", "1", "-q:v", "2",
                  "-vf", f"scale={THUMB_W}:{THUMB_H}:force_original_aspect_ratio=increase,"
                         f"crop={THUMB_W}:{THUMB_H}",
@@ -415,7 +455,7 @@ def _draw_title(img: Image.Image, title: str,
 def genera_thumbnail(title: str, output_path: str, mood: str = None,
                      style: str = None, thumbnail_description: str = None,
                      thumbnail_phrase: str = None,
-                     thumbnail_font_size: str = None) -> None:
+                     thumbnail_font_size: str = None, video_path: str = None) -> None:
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     try:
         from moduli.preferenze import carica as _carica_pref
@@ -432,12 +472,18 @@ def genera_thumbnail(title: str, output_path: str, mood: str = None,
     # Catena di fallback: provider configurato -> altri AI -> gradiente locale.
     # Garantisce che una copertina venga SEMPRE prodotta (mai "non fa niente").
     providers = {
+        "local": ("Stable Diffusion", lambda: _fetch_custom(prompt)),
+        "compatible": ("API immagini", lambda: _fetch_custom(prompt)),
+        "frame": ("Fotogramma", lambda: _fetch_image_da_clip(video_path)),
         "huggingface": ("FLUX/HF", lambda: _fetch_image_hf(prompt)),
         "openrouter":  ("FLUX/OR", lambda: _fetch_image_openrouter(prompt)),
         "pollinations": ("POLLINATIONS",
                          lambda: _fetch_image_pollinations(prompt, mood=mood, style=style)),
     }
-    order = [_image_provider()] + [p for p in providers if p != _image_provider()]
+    order = [_image_provider()]
+    if _image_provider() in ("huggingface", "openrouter", "pollinations"):
+        order += [p for p in ("huggingface", "openrouter", "pollinations")
+                  if p != _image_provider()]
 
     img = None
     for name in order:
@@ -454,7 +500,7 @@ def genera_thumbnail(title: str, output_path: str, mood: str = None,
     if img is None:
         try:
             print("[THUMBNAIL] provider AI falliti — provo frame da clip in cache", flush=True)
-            img = _fetch_image_da_clip()
+            img = _fetch_image_da_clip(video_path)
         except Exception as e:
             print(f"[THUMBNAIL] frame da clip fallito ({e}) — uso gradiente locale", flush=True)
             img = _fetch_image_placeholder(title, mood=mood)

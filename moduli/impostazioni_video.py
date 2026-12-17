@@ -216,7 +216,7 @@ def _configura_sorgente(console, workspace: str | Path = ".", intestazione=None)
     else:
         console.print(f"  [dim cyan]→[/]  Crea una chiave su: {conf['hint']}")
     chiave = Prompt.ask(f"  [bold]{conf['env_key']}[/]", default=esistente or "",
-                        show_default=False)
+                        show_default=False, password=True)
     if chiave.strip():
         scrivi_env(workspace, conf["env_key"], chiave.strip())
 
@@ -226,7 +226,7 @@ def _configura_sorgente(console, workspace: str | Path = ".", intestazione=None)
                   f"Su questi servizi i modelli cambiano spesso: se ne esce uno "
                   f"migliore basta scriverlo qui.[/]")
     modello = Prompt.ask("  [bold]Modello[/]",
-                         default=(env.get("VIDEO_AI_MODEL") or "").strip() or conf["modello"])
+                         default=((env.get("VIDEO_AI_MODEL") or "").strip() if provider_id == attuale_prov else "") or conf["modello"])
     scrivi_env(workspace, "VIDEO_AI_MODEL", modello.strip() or conf["modello"])
 
     # ── tetto di spesa ───────────────────────────────────────────────────────
@@ -252,3 +252,82 @@ def _configura_sorgente(console, workspace: str | Path = ".", intestazione=None)
     console.print(f"  [bold green]✓[/]  {stato(workspace)}")
     _prova_generazione(console)
     return sorgente
+
+
+def configura_media(console, workspace="."):
+    from rich.prompt import Prompt
+
+    env = leggi_env(workspace)
+
+    def scegli(titolo, key, opzioni):
+        console.print(f"\n[bold]{titolo}[/]")
+        nomi = list(opzioni)
+        for i, nome in enumerate(nomi, 1):
+            console.print(f"  {i}. {opzioni[nome]}")
+        vecchio = env.get(key)
+        default = nomi.index(vecchio) + 1 if vecchio in nomi else 1
+        valore = nomi[int(Prompt.ask("Scelta", default=str(default),
+                                     choices=[str(i+1) for i in range(len(nomi))]))-1]
+        return valore
+
+    def servizio(prefisso, provider, url="", modello="", voce=""):
+        key = prefisso + "_PROVIDER"
+        corrente = env.get(key) == provider
+        nuovi = {key: provider}
+
+        def campo(suffix, label, default="", required=False):
+            k = prefisso + "_" + suffix
+            old = (env.get(k) or default) if corrente else default
+            while True:
+                v = Prompt.ask(label, default=old).strip()
+                if v or not required:
+                    nuovi[k] = v
+                    return v
+                console.print("Campo obbligatorio")
+
+        endpoint = ""
+        if provider in ("compatible", "local"):
+            endpoint = campo("BASE_URL", "URL base del server", url, True)
+        else:
+            nuovi[prefisso + "_BASE_URL"] = ""
+        if provider not in ("edge", "gtts", "frame"):
+            campo("MODEL", "Modello (Invio per il predefinito)", modello, provider == "compatible")
+        else:
+            nuovi[prefisso + "_MODEL"] = ""
+        if prefisso == "TTS":
+            campo("VOICE", "Voce o codice lingua (gTTS)", voce, provider == "compatible")
+        token = {"huggingface": "HF_API_KEY", "openrouter": "OPENROUTER_API_KEY",
+                 "pollinations": "POLLINATIONS_TOKEN"}.get(provider)
+        if provider in ("compatible", "local", "openai"):
+            token = prefisso + "_API_KEY"
+        if token:
+            keep = token != prefisso + "_API_KEY" or (
+                corrente and endpoint == (env.get(prefisso + "_BASE_URL") or ""))
+            old = (env.get(token) or "") if keep else ""
+            label = "Invio per mantenere" if old else "Invio se non richiesta"
+            nuovi[token] = Prompt.ask(f"{token} ({label})", password=True,
+                                      default=old, show_default=False).strip()
+        for k, v in nuovi.items():
+            scrivi_env(workspace, k, v)
+        console.print(f"[green]Salvato[/] {provider}")
+
+    mode = scegli("Audio video", "VIDEO_AUDIO", {
+        "auto": "Automatico - solo clip AI sonore se presenti, altrimenti voce",
+        "tts": "Sempre voce narrante, elimina audio originale",
+        "native": "Solo audio originale AI, interrompi se manca"})
+    scrivi_env(workspace, "VIDEO_AUDIO", mode)
+    if mode != "native":
+        tts = scegli("Voce narrante", "TTS_PROVIDER", {
+            "edge": "Edge - voce dalle preferenze se lasci vuoto",
+            "gtts": "Google gTTS - codice lingua, es. it",
+            "local": "Server locale compatibile con OpenAI (es. Kokoro)",
+            "openai": "OpenAI cloud", "compatible": "Altra API compatibile OpenAI"})
+        modello, voce = {"local": ("kokoro", "af_heart"), "openai": ("tts-1", "alloy"),
+                          "gtts": ("", "it")}.get(tts, ("", ""))
+        servizio("TTS", tts, "http://127.0.0.1:8880/v1" if tts == "local" else "",
+                 modello, voce)
+    img = scegli("Copertina", "IMAGE_PROVIDER", {
+        "pollinations": "Pollinations", "huggingface": "Hugging Face",
+        "openrouter": "OpenRouter", "local": "Stable Diffusion WebUI locale con API",
+        "compatible": "API immagini compatibile OpenAI", "frame": "Fotogramma locale"})
+    servizio("IMAGE", img, "http://127.0.0.1:7860" if img == "local" else "")

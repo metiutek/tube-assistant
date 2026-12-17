@@ -481,7 +481,8 @@ def scarica_pool_clips(keywords: list[str], audio_path: str | None = None,
     # quante clip distinte servono per non ripeterne nessuna nel video
     try:
         from moduli.montaggio import _media_duration, SEGMENT_DURATION
-        target_clips = int(_media_duration(audio_path) / SEGMENT_DURATION) + 1
+        target_clips = (int(_media_duration(audio_path) / SEGMENT_DURATION) + 1
+                        if audio_path else max(len(keywords), 20))
         durata_clip = int(SEGMENT_DURATION)
     except Exception:
         target_clips = max(len(keywords), 20)

@@ -799,7 +799,11 @@ def _overlay_captions_moviepy(video, captions_text: str | None,
         return video
 
 
-def monta_video(audio_path: str, keywords: list, clip_paths: dict, output_path: str, mood: str = None, on_progress=None, custom_music: str = None, captions_text: str = None) -> None:
+def monta_video(audio_path: str | None, keywords: list, clip_paths: dict, output_path: str, mood: str = None, on_progress=None, custom_music: str = None, captions_text: str = None) -> None:
+    if audio_path is None:
+        from moduli.audio_nativo import monta_native
+        return monta_native(clip_paths, output_path)
+
     from moduli import editor_vedit
     if editor_vedit.attivo():
         # vedit non deve mai far saltare il video: qualunque errore (pacchetto

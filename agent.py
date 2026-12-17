@@ -71,6 +71,7 @@ _check_env()
 
 from moduli.cervello import genera_topic, genera_contenuto
 from moduli.audio import genera_audio
+from moduli.audio_nativo import anticipa_clip, scegli_native
 from moduli.asset import scarica_clips, scarica_pool_clips
 from moduli.montaggio import monta_video
 from moduli.thumbnail import genera_thumbnail
@@ -358,7 +359,7 @@ def _clear_checkpoint() -> None:
 
 def _scarica_tutte_le_clips(keywords: list) -> dict:
     """Scarica abbastanza clip distinte da coprire tutti i segmenti del video."""
-    return scarica_pool_clips(keywords, AUDIO_PATH, log=_log)
+    return scarica_pool_clips(keywords, None if anticipa_clip() else AUDIO_PATH, log=_log)
 
 
 def run_pipeline(state: dict, dry_run: bool = False) -> None:
@@ -431,22 +432,26 @@ def run_pipeline(state: dict, dry_run: bool = False) -> None:
     _log(f"  → Script: ~{script_words} parole")
 
     # ── AUDIO ───────────────────────────────────────────────────────────────
-    _segna_step("audio")
-    _log("🎙️ [3/7] Audio — sintesi vocale con Edge TTS...")
-    if "audio" in cp["steps"] and os.path.exists(AUDIO_PATH):
-        _log(f"  → Ripreso da checkpoint: {AUDIO_PATH}")
-    else:
-        notify_step("audio", f"Sintetizzo audio: <i>{_h(content['title'])}</i>")
-        genera_audio(content["script"], AUDIO_PATH)
-        cp["steps"].append("audio")
-        _save_checkpoint(cp)
-    size = os.path.getsize(AUDIO_PATH) // 1024
-    _check_abort()
-    _log(f"  → Audio salvato: {AUDIO_PATH} ({size} KB)")
+    def prepara_voce():
+        _segna_step("audio")
+        _log("🎙️ [3/7] Audio — sintesi vocale configurata...")
+        if "audio" in cp["steps"] and os.path.exists(AUDIO_PATH):
+            _log(f"  → Ripreso da checkpoint: {AUDIO_PATH}")
+        else:
+            notify_step("audio", f"Sintetizzo audio: <i>{_h(content['title'])}</i>")
+            genera_audio(content["script"], AUDIO_PATH)
+            cp["steps"].append("audio")
+            _save_checkpoint(cp)
+        size = os.path.getsize(AUDIO_PATH) // 1024
+        _check_abort()
+        _log(f"  → Audio salvato: {AUDIO_PATH} ({size} KB)")
 
-    # ── CLIP ────────────────────────────────────────────────────────────────
+    anticipa = anticipa_clip()
+    if not anticipa:
+        prepara_voce()
+
     _segna_step("clips")
-    _log("🎞️ [4/7] Clip — scarico video da Pexels...")
+    _log("🎞️ [4/7] Clip — preparo le scene...")
     keywords = content.get("video_keywords", [])
     clip_paths = {}
     if "clips" in cp["steps"] and cp.get("clip_paths"):
@@ -455,12 +460,18 @@ def run_pipeline(state: dict, dry_run: bool = False) -> None:
             clip_paths = cached
             _log(f"  → Ripreso da checkpoint: {len(clip_paths)} clip")
     if not clip_paths:
-        notify_step("clips", "Scarico clip video da Pexels...")
+        notify_step("clips", "Preparo clip video...")
         clip_paths = _scarica_tutte_le_clips(keywords)
         cp["clip_paths"] = clip_paths
         if "clips" not in cp["steps"]:
             cp["steps"].append("clips")
         _save_checkpoint(cp)
+
+    native = scegli_native(clip_paths) if anticipa else {}
+    if native:
+        clip_paths = native
+    elif anticipa:
+        prepara_voce()
 
     # le clip appena scaricate servono al montaggio: mai potarle (LRU per mtime
     # le cancellerebbe perche' scaricate per prime → ffprobe crash al render)
@@ -488,7 +499,8 @@ def run_pipeline(state: dict, dry_run: bool = False) -> None:
         notify_error(str(e))
         raise
     _log(f"  → Spazio disco: {spazio_libero_gb('output'):.1f} GB liberi")
-    if "montage" in cp["steps"] and os.path.exists(VIDEO_PATH):
+    if ("montage" in cp["steps"] and os.path.exists(VIDEO_PATH)
+            and cp.get("native", False) == bool(native)):
         _log(f"  → Ripreso da checkpoint: {VIDEO_PATH}")
     else:
         notify_step("rendering", "Montaggio in corso (5-15 min)...")
@@ -505,11 +517,12 @@ def run_pipeline(state: dict, dry_run: bool = False) -> None:
                 notify_step("rendering", f"Rendering {pct}% — ETA {eta}")
 
         monta_video(
-            AUDIO_PATH, list(clip_paths.keys()), clip_paths, VIDEO_PATH,
+            None if native else AUDIO_PATH, list(clip_paths.keys()), clip_paths, VIDEO_PATH,
             mood=content.get("mood"),
             on_progress=_avanzamento,
             captions_text=content.get("script"),
         )
+        cp["native"] = bool(native)
         cp["steps"].append("montage")
         _save_checkpoint(cp)
     _check_abort()
@@ -526,7 +539,7 @@ def run_pipeline(state: dict, dry_run: bool = False) -> None:
         genera_thumbnail(
             content["title"], THUMB_PATH,
             mood=content.get("mood"),
-            thumbnail_description=content.get("thumbnail_description"),
+            video_path=VIDEO_PATH, thumbnail_description=content.get("thumbnail_description"),
             thumbnail_phrase=content.get("thumbnail_phrase"),
             thumbnail_font_size=content.get("thumbnail_font_size"),
         )
@@ -573,7 +586,7 @@ def run_pipeline(state: dict, dry_run: bool = False) -> None:
     _log(f"  → ✓ https://youtu.be/{video_id}")
 
     # sottotitoli: best-effort, un fallimento qui non deve bloccare la pipeline
-    if "captions" not in cp["steps"]:
+    if not native and "captions" not in cp["steps"]:
         try:
             from moduli.montaggio import _media_duration
             from moduli.sottotitoli import genera_srt

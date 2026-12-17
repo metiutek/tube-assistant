@@ -97,6 +97,7 @@ _MENU_ITEMS = [
     ("One-shot video", "run"),
     ("Dry run",        "dry-run"),
     ("Setup wizard",   "onboard"),
+    ("Voce e copertine", "media"),
     ("Video clips",    "clips"),
     ("Preflight",      "preflight"),
     ("Update",         "update"),
@@ -380,6 +381,14 @@ def cmd_preflight() -> None:
     sys.exit(0 if all(c["ok"] for c in checks) else 1)
 
 
+def cmd_media():
+    from rich.console import Console
+    from moduli.impostazioni_video import configura_media
+    workspace = get_workspace()
+    scaffold(workspace)
+    configura_media(Console(), workspace)
+
+
 def cmd_clips() -> None:
     """Sorgente delle clip: stock Pexels, AI video, o le due insieme.
 
@@ -428,6 +437,7 @@ _COMMANDS = {
     "run":       cmd_run,
     "dry-run":   cmd_dry_run,
     "clips":     cmd_clips,
+    "media":     cmd_media,
     "preflight": cmd_preflight,
     "update":    cmd_update,
     "status":    cmd_status,
@@ -443,6 +453,7 @@ Usage:
   tube-assistant start        run the daemon
   tube-assistant run          one-shot pipeline
   tube-assistant dry-run      generate locally without upload
+  tube-assistant media        voce, audio originale e copertine
   tube-assistant clips        clip source: Pexels stock or AI video generation
   tube-assistant preflight    check local runtime configuration
   tube-assistant status       workspace summary

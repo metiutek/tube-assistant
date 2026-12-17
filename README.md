@@ -32,6 +32,52 @@ No editing software. No recording. No scheduling. The agent runs 24/7 and you co
 
 ---
 
+## Voce, clip e copertine
+
+Nel workspace del canale esegui `tube-assistant clips` per scegliere la sorgente,
+il modello video, il limite di clip AI e l'editor. Con `tube-assistant media`
+puoi cambiare audio e copertina senza ripetere l'onboarding. Riavvia l'agente
+dopo le modifiche. I comandi sono disponibili anche nel menu iniziale.
+
+| Audio video | Risultato |
+| --- | --- |
+| Automatico (default) | Se una clip AI ha audio udibile, conserva solo le clip AI sonore in ordine. Altrimenti legge lo script. |
+| Sempre voce | Sostituisce le tracce delle clip con la narrazione. |
+| Solo originale | Ferma la produzione se manca audio AI udibile. Richiede sorgente AI o ibrida. |
+
+Il controllo rileva anche musica e rumori ambientali. Se vuoi che venga letto
+lo script anche con questi suoni, scegli Sempre voce. Con audio originale FFmpeg
+unisce le scene una sola volta, senza editor aggiuntivo, musica, testo o sottotitoli
+dello script. La durata dipende dalle clip ottenute e pu? essere breve.
+Il modello video deve gi? produrre audio. La scelta non attiva la sintesi nel modello.
+
+### Voce
+
+- Edge usa la voce delle preferenze se il campo resta vuoto. Per esempio puoi
+  scegliere `it-IT-DiegoNeural`. In caso di errore prova gTTS.
+- Per gTTS usa il codice lingua, ad esempio `it`.
+- Per un server locale gi? avviato inserisci l'URL base (es. `http://127.0.0.1:8880/v1`),
+  modello e voce supportati nella tua lingua. Per OpenAI scegli il servizio cloud.
+  Altri server devono accettare POST `/audio/speech` con model, voice, input,
+  response_format e restituire audio binario. Non occorre aggiungere il percorso
+  alla base. In caso di errore la produzione si ferma senza cambiare servizio.
+
+### Copertine
+
+Scegli un fotogramma del video, Stable Diffusion WebUI avviato con API
+(es. `http://127.0.0.1:7860`, checkpoint vuoto per mantenere quello attivo),
+Pollinations, Hugging Face, OpenRouter oppure un endpoint compatibile.
+Quest'ultimo deve accettare POST `/images/generations` con model e prompt
+e restituire `data[0].b64_json` oppure `data[0].url`. Le modalit? locale,
+fotogramma e compatibile non ripiegano su altri generatori cloud.
+I tre servizi cloud preesistenti possono provare gli altri due in caso di errore.
+Se necessario il programma usa un fotogramma o uno sfondo locale.
+
+Le impostazioni avanzate in `.env` sono `VIDEO_AUDIO=auto|native|tts`,
+`TTS_PROVIDER=edge|gtts|local|openai|compatible`, `TTS_VOICE`, `TTS_MODEL`,
+`TTS_BASE_URL`, `TTS_API_KEY`, `IMAGE_PROVIDER=frame|local|compatible|pollinations|huggingface|openrouter`,
+`IMAGE_MODEL`, `IMAGE_BASE_URL` e `IMAGE_API_KEY`. Scegli un solo valore per campo.
+
 ## The Problem
 
 Growing a YouTube channel is a second job. Every single day you need to:

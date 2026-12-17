@@ -84,8 +84,9 @@ def _concat_audio(parts: list[str], output_path: str) -> None:
     try:
         ff = _ffmpeg()
         with open(list_file, "w", encoding="utf-8") as f:
+            from moduli.montaggio import _concat_file_line
             for p in parts:
-                f.write(f"file '{os.path.abspath(p)}'\n")
+                f.write(_concat_file_line(p))
         # -c copy tiene i frame MP3 originali ma ricostruisce l'header: senza
         # ffmpeg la durata dichiarata resta quella del primo chunk
         subprocess.run(
@@ -222,8 +223,62 @@ def _normalizza(path: str) -> None:
             pass
 
 
+def _sintesi_servizio(text, output_path, provider):
+    import requests
+    from pathlib import Path
+
+    local = provider == "local"
+    base = os.getenv("TTS_BASE_URL", "").strip().rstrip("/")
+    key = os.getenv("TTS_API_KEY", "").strip()
+    if provider == "openai":
+        base = "https://api.openai.com/v1"
+        key = key or os.getenv("OPENAI_API_KEY", "")
+        if not key:
+            raise ValueError("Configura TTS_API_KEY per OpenAI")
+    if not base:
+        if not local:
+            raise ValueError("Configura TTS_BASE_URL per il servizio vocale")
+        base = "http://127.0.0.1:8880/v1"
+    model = os.getenv("TTS_MODEL") or ("kokoro" if local else "tts-1")
+    voice = os.getenv("TTS_VOICE") or ("af_heart" if local else "alloy")
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    with tempfile.TemporaryDirectory(dir=Path(output_path).parent) as tmp:
+        parts = []
+        # Limite anche per testi privi di spazi.
+        for chunk in _split_chunks(text, 160):
+            for start in range(0, len(chunk), 2500):
+                r = requests.post(base + "/audio/speech", headers=headers, timeout=180,
+                    json={"model": model, "voice": voice, "input": chunk[start:start+2500],
+                          "response_format": "mp3"})
+                r.raise_for_status()
+                part = str(Path(tmp, f"{len(parts)}.mp3"))
+                subprocess.run([_ffmpeg(), "-v", "error", "-i", "pipe:0", "-vn",
+                                "-ar", "48000", "-ac", "2", "-b:a", "192k", part],
+                               input=r.content, capture_output=True, check=True, timeout=120)
+                parts.append(part)
+        result = str(Path(tmp, "voice.mp3"))
+        _concat_audio(parts, result)
+        if not _audio_valido(result, len(text.split())):
+            raise RuntimeError("Audio incompleto dal servizio vocale")
+        _normalizza(result)
+        os.replace(result, output_path)
+
+
 def genera_audio(text: str, output_path: str) -> None:
-    voice = _load_voice()
+    provider = os.getenv("TTS_PROVIDER", "edge").strip().lower()
+    if not text.strip():
+        raise ValueError("Script vuoto")
+    os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+    if provider in ("local", "openai", "compatible"):
+        return _sintesi_servizio(text, output_path, provider)
+    if provider not in ("edge", "gtts"):
+        raise ValueError(f"TTS_PROVIDER sconosciuto: {provider}")
+    voice = os.getenv("TTS_VOICE") or _load_voice()
+    if provider == "gtts":
+        if not _gtts(text, output_path, lang=_gtts_lang(voice)) or not _audio_valido(output_path, len(text.split())):
+            raise RuntimeError("Audio gTTS non valido")
+        _normalizza(output_path)
+        return
     words = len(text.split())
     print(f"[TTS] Edge TTS avvio — voce: {voice} ({words} parole)...", flush=True)
     if _edge_tts(text, output_path, voice) and _audio_valido(output_path, words):
