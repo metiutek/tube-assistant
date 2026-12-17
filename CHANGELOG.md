@@ -4,6 +4,25 @@ All notable changes to TubeAssistant are documented here.
 
 ---
 
+## [1.2.0] — 2026-12-17
+
+### Added
+- `tube-assistant media` (also in the start menu and in the setup wizard): voice, original audio
+  and thumbnail settings without repeating the onboarding
+- `VIDEO_AUDIO=auto|native|tts`: keep the native audio of AI-generated clips instead of
+  covering it with a second voiceover; `auto` keeps it only when the clip has audible sound
+- Voice providers `TTS_PROVIDER=edge|gtts|local|openai|compatible`, including local servers
+  exposing `/audio/speech`
+- Thumbnail providers `frame` (a frame of the video), `local` (Stable Diffusion WebUI) and
+  `compatible` (any `/images/generations` endpoint), next to Pollinations, Hugging Face and OpenRouter
+
+### Changed
+- New logo and a new 42-second demo (GIF in the README, MP4 in the repo): install, setup,
+  Telegram control, the automatic pipeline and the published video
+
+### Fixed
+- Broken accented letters in the README media section
+
 ## [1.1.1] — 2026-11-27
 ### Security
 - `tube-assistant update`, the setup wizard and the vedit module now install from the repository's current address (`github.com/metiutek/tube-assistant`). They still used the old account name `metiu1`, which only worked through GitHub's rename redirect: if that name were registered by someone else, an update would have installed their code. Docs and README links moved too.
